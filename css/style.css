@@ -1215,8 +1215,9 @@ sup { font-size: .5em; line-height: 0; vertical-align: super; margin-left: .04em
   transition: background-color .3s, border-color .3s;
 }
 .footer__replay:hover { background: rgba(255, 255, 255, .14); border-color: var(--gold-hi); }
-@media (max-width: 700px) {
-  .footer { padding-bottom: 32px; }
+@media (max-width: 899px) {
+  /* leave room under the replay button for the floating music button (bottom-right on phones) */
+  .footer { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
   .footer__replay { position: relative; right: auto; bottom: auto; align-self: flex-end; margin-top: 30px; }
 }
 .footer__credit { position: relative; z-index: 2; margin: 26px 0 0; font-size: .85rem; color: rgba(255, 255, 255, .6); }
@@ -1291,6 +1292,9 @@ sup { font-size: .5em; line-height: 0; vertical-align: super; margin-left: .04em
   -webkit-tap-highlight-color: transparent;
 }
 .music[hidden] { display: none; }
+@media (max-width: 899px) { /* phones & tablets: bottom-right, clear of the page header area */
+  .music { top: auto; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; width: 44px; height: 44px; }
+}
 .music__bars { display: flex; align-items: flex-end; gap: 3px; height: 16px; }
 .music__bars i { width: 3px; height: 30%; border-radius: 2px; background: #f1d38f; }
 .music.is-playing .music__bars i { animation: eq 1.1s ease-in-out infinite; }
