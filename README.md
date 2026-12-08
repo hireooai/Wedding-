@@ -30,7 +30,8 @@ volume set by a web page. If you swap the song, lower it the same way, for examp
 `ffmpeg -i song.mp3 -af volume=-12dB -b:a 128k assets/music.mp3`.
 
 It starts when a guest taps the seal (browsers only allow sound after a tap), fades in, and loops.
-The round button at the top right pauses or resumes it and remembers the guest's choice.
+The round button (top right on a computer, bottom right on a phone) pauses or resumes it and
+remembers the guest's choice.
 To change the song, replace `assets/music.mp3` with any MP3 you have the rights to use.
 
 ## Save-the-date scratch card

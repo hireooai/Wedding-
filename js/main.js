@@ -443,9 +443,13 @@ const WEDDING = {
       if (revealed) return;
       revealed = true; drawing = false;
       box.classList.add('is-revealed');
-      box.removeAttribute('role'); box.removeAttribute('tabindex'); box.removeAttribute('aria-label');
+      const hadFocus = document.activeElement === box; // keyboard users keep their place
+      box.removeAttribute('role'); box.removeAttribute('aria-label');
+      if (hadFocus) box.tabIndex = -1; else box.removeAttribute('tabindex');
+      const live = $('#scratch-live'), date = $('.save__date', box);
+      if (live && date) live.textContent = `Revealed: ${date.textContent.trim()}`;
       if (hint) { // fold the hint away so no gap is left under the date
-        if (window.gsap) gsap.to(hint, { height: 0, marginTop: 0, autoAlpha: 0, duration: .6, ease: 'power2.inOut' });
+        if (motion) gsap.to(hint, { height: 0, marginTop: 0, autoAlpha: 0, duration: .6, ease: 'power2.inOut', onComplete: () => ScrollTrigger.refresh() });
         else hint.style.display = 'none';
       }
       hooks.celebrate && hooks.celebrate(box);
@@ -470,14 +474,27 @@ const WEDDING = {
     box.addEventListener('keydown', (e) => { if (!revealed && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); reveal(); } });
 
     const ready = document.fonts && document.fonts.load ? document.fonts.load('30px "Kaushan Script"').catch(() => {}) : Promise.resolve();
+    let painted = '';
+    const sizeKey = () => `${box.offsetWidth}x${box.offsetHeight}`;
     ready.then(() => {
-      paint();
+      paint(); painted = sizeKey();
       box.classList.add('is-ready');
       box.tabIndex = 0; box.setAttribute('role', 'button');
       box.setAttribute('aria-label', 'Scratch card: reveal the wedding date');
     });
-    let lastW = innerWidth; // repaint only when the width really changes (not when phone toolbars slide)
-    addEventListener('resize', () => { if (revealed || Math.abs(innerWidth - lastW) < 30) return; lastW = innerWidth; paint(); });
+    // Keep the foil matched to the card whenever its size changes (rotation, a late font, a re-wrap),
+    // carrying over what the guest already scratched, scaled to the new size.
+    const repaint = () => {
+      if (revealed || !painted || sizeKey() === painted) return;
+      const old = document.createElement('canvas');
+      old.width = canvas.width; old.height = canvas.height;
+      old.getContext('2d').drawImage(canvas, 0, 0);
+      paint(); painted = sizeKey();
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-in';
+      ctx.drawImage(old, 0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    };
+    if (window.ResizeObserver) new ResizeObserver(repaint).observe(box); else addEventListener('resize', repaint);
     return { hooks, reveal };
   })();
 
@@ -493,7 +510,6 @@ const WEDDING = {
     const ui = () => {
       btn.classList.toggle('is-playing', playing);
       btn.setAttribute('aria-pressed', String(playing));
-      btn.setAttribute('aria-label', playing ? 'Pause music' : 'Play music');
       if (failed) btn.hidden = true;
     };
     function fade(to, ms, then) {
@@ -513,17 +529,29 @@ const WEDDING = {
       const p = audio.play(); // must run inside the tap itself
       playing = true; ui(); btn.hidden = false;
       fade(VOL, 2500);
-      if (p && p.catch) p.catch((err) => { playing = false; if (err && err.name !== 'NotAllowedError') failed = true; ui(); });
+      if (p && p.catch) p.catch((err) => {
+        if (err && err.name === 'AbortError') return; // a pause arrived while it was still buffering
+        playing = false; if (err && err.name !== 'NotAllowedError') failed = true; ui();
+      });
     }
     function pause() { playing = false; ui(); fade(0, 400, () => audio.pause()); }
     audio.addEventListener('error', () => { failed = true; playing = false; ui(); });
+    // Pause/play can also come from outside the page (media keys, headphones, the lock screen).
+    audio.addEventListener('pause', () => { if (document.hidden) return; resumeOnShow = false; if (playing) { playing = false; ui(); } });
+    audio.addEventListener('play', () => {
+      if (document.hidden) { resumeOnShow = false; try { audio.volume = VOL; } catch {} } // no frames run while away, so no fade
+      if (playing) return; // our own play()
+      playing = true; ui();
+      if (!document.hidden) fade(VOL, 800); // a pause from the button left the volume at 0
+    });
     btn.addEventListener('click', () => {
       if (playing) { pause(); userOff = true; } else { userOff = false; play(); }
       try { localStorage.setItem('bgm', userOff ? 'off' : 'on'); } catch {}
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && playing) { resumeOnShow = true; audio.pause(); }
-      else if (!document.hidden && resumeOnShow) { resumeOnShow = false; audio.play().catch(() => {}); }
+      if (document.hidden) { cancelAnimationFrame(raf); if (playing) resumeOnShow = true; audio.pause(); }
+      else if (resumeOnShow) { resumeOnShow = false; if (playing && !failed) { audio.play().catch(() => {}); fade(VOL, 800); } }
+      else if (playing === audio.paused) { playing = !audio.paused; ui(); } // changed from the lock screen while away
     });
     return {
       start() { if (!userOff && !playing) play(); },
@@ -561,6 +589,8 @@ const WEDDING = {
     env && env.addEventListener('click', toHero);
     env && env.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toHero(); } });
     $('.footer__replay')?.addEventListener('click', () => window.scrollTo(0, 0));
+    const hero = $('#hero');
+    if (hero && 'IntersectionObserver' in window) new IntersectionObserver(([e], o) => { if (e.isIntersecting) { music.show(); o.disconnect(); } }).observe(hero);
     return;
   }
 
