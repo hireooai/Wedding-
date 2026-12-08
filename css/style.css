@@ -1227,3 +1227,80 @@ sup { font-size: .5em; line-height: 0; vertical-align: super; margin-left: .04em
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
 }
+
+/* --------------------------------------------------------------------------
+   Script text room — Kaushan's swashes overhang their own text box by up to
+   ~0.3em on the right ("Pranjal", "Vidai"). iOS Safari clips that overhang when
+   the text is animated or masked, so every script line gets matching padding,
+   cancelled by an equal negative margin so nothing moves.
+   -------------------------------------------------------------------------- */
+.intro__title, .names > span, .env__card-names > span, .title.script, .save__date,
+.event__title, .family h3, .footer__names {
+  padding-inline: .34em;
+  margin-inline: -.34em;
+}
+
+/* --------------------------------------------------------------------------
+   Save the Date scratch card
+   -------------------------------------------------------------------------- */
+.scratch { position: relative; margin: 12px 0 0; border-radius: 16px; }
+.scratch__content { padding: 12px 0 14px; }
+.scratch .save__date { margin-top: 0; }
+.scratch__foil {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  display: none;
+  border-radius: 16px;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .8s ease;
+}
+.scratch.is-ready .scratch__foil { display: block; }
+.scratch.is-revealed .scratch__foil { opacity: 0; pointer-events: none; }
+.scratch::after { /* a slow light sweep across the foil until the guest starts scratching */
+  content: ""; position: absolute; inset: 0;
+  border-radius: 16px;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 252, 235, .55) 50%, transparent 62%) no-repeat;
+  background-size: 260% 100%;
+  background-position: 140% 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.scratch.is-ready:not(.is-scratching):not(.is-revealed)::after { opacity: 1; }
+.motion .scratch.is-ready::after { animation: foilShine 3.4s ease-in-out infinite 1s; }
+@keyframes foilShine { 0% { background-position: 140% 0; } 45%, 100% { background-position: -40% 0; } }
+.scratch:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; }
+.scratch__hint { display: none; margin: 12px 0 0; font-size: .92rem; font-style: italic; color: var(--ink-soft); transition: opacity .6s; }
+.scratch.is-ready + .scratch__hint { display: block; }
+
+/* --------------------------------------------------------------------------
+   Music toggle
+   -------------------------------------------------------------------------- */
+.music {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top, 0px)); right: 14px;
+  z-index: 66;
+  width: 46px; height: 46px;
+  padding: 0;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(230, 194, 122, .75);
+  background: radial-gradient(circle at 35% 30%, #a5262b, var(--maroon) 55%, #5e0d0c);
+  box-shadow: 0 10px 24px -10px rgba(110, 15, 21, .7);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.music[hidden] { display: none; }
+.music__bars { display: flex; align-items: flex-end; gap: 3px; height: 16px; }
+.music__bars i { width: 3px; height: 30%; border-radius: 2px; background: #f1d38f; }
+.music.is-playing .music__bars i { animation: eq 1.1s ease-in-out infinite; }
+.music.is-playing .music__bars i:nth-child(2) { animation-delay: -.45s; }
+.music.is-playing .music__bars i:nth-child(3) { animation-delay: -.2s; }
+.music.is-playing .music__bars i:nth-child(4) { animation-delay: -.7s; }
+@keyframes eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+.music:not(.is-playing)::after { /* gentle "tap for music" pulse while paused */
+  content: ""; position: absolute; inset: -1px; border-radius: 50%;
+  border: 1px solid rgba(230, 194, 122, .8);
+}
+.motion .music:not(.is-playing)::after { animation: musicPulse 2.4s ease-out infinite; }
+@keyframes musicPulse { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(1.7); opacity: 0; } }

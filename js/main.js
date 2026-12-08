@@ -370,6 +370,172 @@ const WEDDING = {
     return { tick };
   })();
 
+  /* --------------------------------------------- save-the-date scratch card */
+  // Gold foil drawn on a canvas over the date. Guests scratch (drag or tap) to
+  // reveal it; at ~45% cleared the rest dissolves. Enter / Space reveals it too.
+  const scratch = (() => {
+    const box = $('.scratch');
+    if (!box) return null;
+    const canvas = $('.scratch__foil', box), hint = $('.scratch__hint');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const hooks = { flake: null, celebrate: null };
+    let w = 0, h = 0, dpr = 1, brush = 20, revealed = false, drawing = false, last = null, moves = 0;
+
+    function roundRect(x, y, rw, rh, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y); ctx.arcTo(x + rw, y, x + rw, y + rh, r); ctx.arcTo(x + rw, y + rh, x, y + rh, r);
+      ctx.arcTo(x, y + rh, x, y, r); ctx.arcTo(x, y, x + rw, y, r); ctx.closePath();
+    }
+    function star(x, y, s) {
+      ctx.beginPath();
+      ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x, y, x + s, y); ctx.quadraticCurveTo(x, y, x, y + s);
+      ctx.quadraticCurveTo(x, y, x - s, y); ctx.quadraticCurveTo(x, y, x, y - s); ctx.fill();
+    }
+    function paint() {
+      const r = box.getBoundingClientRect();
+      w = r.width; h = r.height; dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      brush = clamp(w * .055, 16, 28);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      roundRect(0, 0, w, h, 16); ctx.clip();
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      [[0, '#b8893a'], [.18, '#f3d88f'], [.36, '#c99a46'], [.52, '#f8e7b2'], [.7, '#b8893a'], [.86, '#e9c77b'], [1, '#a87a2a']]
+        .forEach(([o, c]) => g.addColorStop(o, c));
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.lineWidth = 1; // brushed-metal grain
+      for (let x = -h; x < w; x += 3) {
+        ctx.strokeStyle = Math.random() < .5 ? `rgba(255,250,230,${rand(.04, .12).toFixed(2)})` : `rgba(110,70,15,${rand(.03, .08).toFixed(2)})`;
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + h * .6, h); ctx.stroke();
+      }
+      for (let i = 0; i < w * h / 180; i++) { // glitter
+        ctx.fillStyle = Math.random() < .6 ? 'rgba(255,253,240,.55)' : 'rgba(120,80,20,.3)';
+        ctx.fillRect(rand(0, w), rand(0, h), 1.2, 1.2);
+      }
+      ctx.strokeStyle = 'rgba(120,78,20,.5)'; ctx.lineWidth = 1.2; roundRect(7, 7, w - 14, h - 14, 11); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,246,215,.55)'; ctx.lineWidth = 1; roundRect(10, 10, w - 20, h - 20, 9); ctx.stroke();
+      const fs = Math.round(clamp(w * .075, 22, 36));
+      ctx.font = `${fs}px "Delfina Script", "Kaushan Script", cursive`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,247,222,.7)'; ctx.fillText('Scratch to reveal', w / 2 + 1, h / 2 + 1.5);
+      ctx.fillStyle = 'rgba(110,15,21,.8)'; ctx.fillText('Scratch to reveal', w / 2, h / 2);
+      const tw = ctx.measureText('Scratch to reveal').width;
+      ctx.fillStyle = 'rgba(110,15,21,.6)';
+      star(w / 2 - tw / 2 - fs * .7, h / 2, fs * .22); star(w / 2 + tw / 2 + fs * .7, h / 2, fs * .22);
+      ctx.restore();
+    }
+    const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    function erase(p, q, radius) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineCap = 'round'; ctx.lineWidth = radius * 2;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x + .01, q.y); ctx.stroke();
+    }
+    function check() {
+      if (revealed || !canvas.width) return;
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      let clear = 0, total = 0;
+      for (let i = 3; i < data.length; i += 4 * 23) { total++; if (data[i] < 64) clear++; }
+      if (clear / total > .45) reveal();
+    }
+    function reveal() {
+      if (revealed) return;
+      revealed = true; drawing = false;
+      box.classList.add('is-revealed');
+      box.removeAttribute('role'); box.removeAttribute('tabindex'); box.removeAttribute('aria-label');
+      if (hint) { // fold the hint away so no gap is left under the date
+        if (window.gsap) gsap.to(hint, { height: 0, marginTop: 0, autoAlpha: 0, duration: .6, ease: 'power2.inOut' });
+        else hint.style.display = 'none';
+      }
+      hooks.celebrate && hooks.celebrate(box);
+      setTimeout(() => { canvas.style.display = 'none'; }, 850);
+    }
+    canvas.addEventListener('pointerdown', (e) => {
+      if (revealed) return;
+      e.preventDefault();
+      drawing = true; box.classList.add('is-scratching');
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
+      const p = at(e); erase(p, p, brush * 1.35); last = p;
+      hooks.flake && hooks.flake(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drawing || revealed) return;
+      const p = at(e); erase(last, p, brush); last = p;
+      if (++moves % 3 === 0 && hooks.flake) hooks.flake(e.clientX, e.clientY);
+      if (moves % 12 === 0) check();
+    });
+    const end = () => { if (!drawing) return; drawing = false; last = null; check(); };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => canvas.addEventListener(t, end));
+    box.addEventListener('keydown', (e) => { if (!revealed && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); reveal(); } });
+
+    const ready = document.fonts && document.fonts.load ? document.fonts.load('30px "Kaushan Script"').catch(() => {}) : Promise.resolve();
+    ready.then(() => {
+      paint();
+      box.classList.add('is-ready');
+      box.tabIndex = 0; box.setAttribute('role', 'button');
+      box.setAttribute('aria-label', 'Scratch card: reveal the wedding date');
+    });
+    let lastW = innerWidth; // repaint only when the width really changes (not when phone toolbars slide)
+    addEventListener('resize', () => { if (revealed || Math.abs(innerWidth - lastW) < 30) return; lastW = innerWidth; paint(); });
+    return { hooks, reveal };
+  })();
+
+  /* ----------------------------------------------------- background music */
+  // Starts when the guest taps the seal (browsers only allow sound after a tap),
+  // fades in, loops, pauses while the tab is hidden. The toggle remembers a "no".
+  const music = (() => {
+    const audio = $('#bgm'), btn = $('.music');
+    if (!audio || !btn) return { start() {}, show() {} };
+    const VOL = .8; // on top of the quiet level baked into the file (iPhones ignore page volume)
+    let playing = false, failed = false, userOff = false, raf = 0, resumeOnShow = false;
+    try { userOff = localStorage.getItem('bgm') === 'off'; } catch {}
+    const ui = () => {
+      btn.classList.toggle('is-playing', playing);
+      btn.setAttribute('aria-pressed', String(playing));
+      btn.setAttribute('aria-label', playing ? 'Pause music' : 'Play music');
+      if (failed) btn.hidden = true;
+    };
+    function fade(to, ms, then) {
+      cancelAnimationFrame(raf);
+      const from = audio.volume, t0 = performance.now();
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / ms);
+        try { audio.volume = from + (to - from) * k; } catch {}
+        if (k < 1) raf = requestAnimationFrame(step); else then && then();
+      };
+      raf = requestAnimationFrame(step);
+    }
+    function play() {
+      if (failed) return;
+      if (!audio.getAttribute('src')) audio.src = audio.dataset.src;
+      try { audio.volume = 0; } catch {}
+      const p = audio.play(); // must run inside the tap itself
+      playing = true; ui(); btn.hidden = false;
+      fade(VOL, 2500);
+      if (p && p.catch) p.catch((err) => { playing = false; if (err && err.name !== 'NotAllowedError') failed = true; ui(); });
+    }
+    function pause() { playing = false; ui(); fade(0, 400, () => audio.pause()); }
+    audio.addEventListener('error', () => { failed = true; playing = false; ui(); });
+    btn.addEventListener('click', () => {
+      if (playing) { pause(); userOff = true; } else { userOff = false; play(); }
+      try { localStorage.setItem('bgm', userOff ? 'off' : 'on'); } catch {}
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && playing) { resumeOnShow = true; audio.pause(); }
+      else if (!document.hidden && resumeOnShow) { resumeOnShow = false; audio.play().catch(() => {}); }
+    });
+    return {
+      start() { if (!userOff && !playing) play(); },
+      show() {
+        if (failed) return;
+        // confirm the track exists before offering the button (a missing file fires 'error' and keeps it hidden)
+        if (!audio.getAttribute('src')) { audio.preload = 'metadata'; audio.src = audio.dataset.src; audio.addEventListener('loadedmetadata', () => { if (!failed) btn.hidden = false; }, { once: true }); }
+        else if (audio.readyState > 0) btn.hidden = false;
+      },
+    };
+  })();
+
   /* ------------------------------------------------- split text helpers */
   function splitWords(el) {
     const words = el.textContent.trim().split(/\s+/);
@@ -391,7 +557,7 @@ const WEDDING = {
      ====================================================================== */
   if (!motion) {
     const env = $('.env');
-    const toHero = () => $('#hero').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
+    const toHero = () => { music.start(); $('#hero').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }); };
     env && env.addEventListener('click', toHero);
     env && env.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toHero(); } });
     $('.footer__replay')?.addEventListener('click', () => window.scrollTo(0, 0));
@@ -748,9 +914,9 @@ const WEDDING = {
     .to(ganeshaPaths, { fillOpacity: 1, duration: .7, stagger: .03 }, 1.1)
     .fromTo('.shloka', { clipPath: 'inset(0% 50% 0% 50%)', autoAlpha: 0 }, { clipPath: 'inset(0% 0% 0% 0%)', autoAlpha: 1, duration: 1.1, ease: 'power2.inOut' }, .8)
     .fromTo(heroLead, { yPercent: 110 }, { yPercent: 0, duration: .9, stagger: .022 }, 1)
-    .fromTo('.names__one', { clipPath: 'inset(-30% 100% -30% -12%)', x: -24 }, { clipPath: 'inset(-30% -12% -30% -12%)', x: 0, duration: 1.4, ease: 'power2.inOut' }, 1.35)
+    .fromTo('.names__one', { clipPath: 'inset(-30% 100% -30% -12%)', x: -24 }, { clipPath: 'inset(-30% -12% -30% -12%)', x: 0, duration: 1.4, ease: 'power2.inOut', clearProps: 'clipPath' }, 1.35)
     .fromTo('.names__amp', { scale: 0, rotation: -140, autoAlpha: 0 }, { scale: 1, rotation: 0, autoAlpha: 1, duration: 1.1, ease: 'back.out(2.2)' }, 2.15)
-    .fromTo('.names__two', { clipPath: 'inset(-30% 100% -30% -12%)', x: -24 }, { clipPath: 'inset(-30% -12% -30% -12%)', x: 0, duration: 1.4, ease: 'power2.inOut' }, 2.35)
+    .fromTo('.names__two', { clipPath: 'inset(-30% 100% -30% -12%)', x: -24 }, { clipPath: 'inset(-30% -12% -30% -12%)', x: 0, duration: 1.4, ease: 'power2.inOut', clearProps: 'clipPath' }, 2.35)
     .fromTo('.hero__knot', { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: .9 }, 3)
     .fromTo('.datebox', { autoAlpha: 0, y: 26, scale: .92 }, { autoAlpha: 1, y: 0, scale: 1, duration: 1.1, ease: 'back.out(1.7)' }, 3.2)
     .fromTo('.hero__bless', { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: .9 }, 3.5)
@@ -779,6 +945,7 @@ const WEDDING = {
         if (p >= T.hero / tot) playHero();
         intro.style.pointerEvents = p > .82 ? 'none' : '';
         $('.rail').classList.toggle('is-on', p > .9);
+        if (p > .9) music.show();
         lastP = p;
       },
     },
@@ -829,6 +996,7 @@ const WEDDING = {
     // listen from the next tick so the tap that started this doesn't cancel it
     setTimeout(() => CANCEL.forEach((t) => addEventListener(t, stop, { passive: true })), 0);
 
+    music.start();
     const r = glow.getBoundingClientRect();
     FX.sparkle(r.left + r.width / 2, r.top + r.height / 2, 22, .6);
     gsap.timeline()
@@ -880,7 +1048,7 @@ const WEDDING = {
      ====================================================================== */
   $$('.title.script').forEach((el) => {
     gsap.fromTo(el, { clipPath: 'inset(-30% 100% -30% -10%)', y: 26 }, {
-      clipPath: 'inset(-30% -10% -30% -10%)', y: 0, duration: 1.7, ease: 'power2.inOut',
+      clipPath: 'inset(-30% -10% -30% -10%)', y: 0, duration: 1.7, ease: 'power2.inOut', clearProps: 'clipPath',
       scrollTrigger: { trigger: el, start: 'top 86%' },
     });
   });
@@ -907,7 +1075,15 @@ const WEDDING = {
     autoAlpha: 1, y: 0, rotationX: 0, duration: 1.1, stagger: .12, ease: 'back.out(1.5)',
     scrollTrigger: { trigger: '.countdown', start: 'top 90%' },
   });
-  gsap.fromTo('.save__date', { scale: .86 }, { scale: 1, duration: 1.6, ease: 'elastic.out(1, .6)', scrollTrigger: { trigger: '.save__card', start: 'top 85%' } });
+  if (scratch) {
+    scratch.hooks.flake = (x, y) => FX.sparkle(x, y, 2, .3);
+    scratch.hooks.celebrate = (box) => {
+      const r = box.getBoundingClientRect();
+      FX.sparkle(r.left + r.width / 2, r.top + r.height / 2, 50, 1.1);
+      FX.burst(finePointer ? 70 : 40);
+      gsap.fromTo('.save__date', { scale: .9 }, { scale: 1, duration: 1.2, ease: 'elastic.out(1, .5)' });
+    };
+  }
 
   /* ------------------------------------------------------- events */
   const tl = $('.tl');
@@ -1013,7 +1189,7 @@ const WEDDING = {
 
   /* ---------------------------------------------------------- footer */
   gsap.fromTo('.footer__mandala', { scale: .5, autoAlpha: 0, rotation: -60 }, { scale: 1, autoAlpha: 1, rotation: 0, duration: 2, ease: 'power3.out', scrollTrigger: { trigger: '.footer', start: 'top 80%' } });
-  gsap.fromTo('.footer__names', { clipPath: 'inset(-30% 100% -30% -10%)' }, { clipPath: 'inset(-30% -10% -30% -10%)', duration: 1.8, ease: 'power2.inOut', scrollTrigger: { trigger: '.footer', start: 'top 75%' } });
+  gsap.fromTo('.footer__names', { clipPath: 'inset(-30% 100% -30% -10%)' }, { clipPath: 'inset(-30% -10% -30% -10%)', duration: 1.8, ease: 'power2.inOut', clearProps: 'clipPath', scrollTrigger: { trigger: '.footer', start: 'top 75%' } });
   gsap.fromTo('.footer__ganesha', { scale: .6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 1.4, ease: 'back.out(1.6)', scrollTrigger: { trigger: '.footer', start: 'top 65%' } });
   ScrollTrigger.create({
     trigger: '.footer', start: 'top 55%', once: true,
